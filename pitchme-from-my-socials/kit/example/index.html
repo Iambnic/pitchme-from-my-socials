@@ -1,0 +1,134 @@
+<!doctype html>
+<!--
+  Kit example: shows the play.js API in a working page. It is NOT a template.
+  Never ship it, restyle it or reuse its game. Every real page invents its own (references/play.md).
+  The person here is made up.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kit example</title>
+  <meta name="description" content="play.js example">
+  <style>
+    :root { --bg: #f4efe6; --fg: #1f2a24; --accent: #3f7d4e; --pm-accent: #3f7d4e; --pm-font: system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 system-ui, sans-serif; }
+    main { max-width: 440px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 2rem; line-height: 1.1; margin: 0 0 8px; }
+    .stage { position: relative; border-radius: 16px; overflow: hidden; background: #dfe9dc; }
+    .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; background: rgb(244 239 230 / .88); }
+    .overlay[hidden] { display: none; }
+    button { font: inherit; min-height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; cursor: pointer; }
+    button:focus-visible, canvas:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header data-pm-section="hero" data-pm-label="Hero">
+      <h1>sam, mostly outside</h1>
+      <p>catch the figs before the birds do</p>
+    </header>
+
+    <section data-pm-section="fig-game" data-pm-label="Fig game" data-pm-interactive="fig-catch">
+      <div class="stage">
+        <canvas aria-label="Fig catching game: drag or use arrow keys to move the basket"></canvas>
+        <div class="overlay" id="start">
+          <p>drag the basket. don't let figs hit the ground</p>
+          <button type="button" id="go">shake the tree</button>
+        </div>
+        <div class="overlay" id="over" hidden>
+          <p id="result"></p>
+          <button type="button" id="again">again</button>
+        </div>
+      </div>
+    </section>
+
+    <section data-pm-section="say-hi" data-pm-label="Say hi">
+      <h2>say hi</h2>
+      <pm-socials links='{"instagram":"@example"}' variant="pill"></pm-socials>
+      <pm-like label="send a fig" liked-label="fig received"></pm-like>
+    </section>
+  </main>
+
+  <script src="js/play.js"></script>
+  <script>
+    const fig = Play.sprite([
+      "...g..",
+      "..pp..",
+      ".pppp.",
+      "pppPpp",
+      "pppppp",
+      ".pppp.",
+    ], { g: "#3f7d4e", p: "#6b3a6e", P: "#9b5c9e" }, 4);
+
+    const sparks = Play.particles();
+    const best = () => Play.store.get("figs-best", 0);
+
+    const g = Play.game({
+      canvas: document.querySelector("canvas"),
+      width: 360, height: 480, name: "fig-catch",
+      reset(g) {
+        g.data = { x: 180, figs: [], caught: 0, missed: 0, next: 0.6 };
+        sparks.clear();
+      },
+      update(g, dt) {
+        const d = g.data, I = g.input;
+        if (I.down) d.x = I.x;
+        if (g.key("ArrowLeft")) d.x -= 260 * dt;
+        if (g.key("ArrowRight")) d.x += 260 * dt;
+        d.x = Play.clamp(d.x, 36, 324);
+
+        d.next -= dt;
+        if (d.next <= 0) {
+          d.figs.push({ x: Play.rand(24, 336), y: -24, v: 120 + d.caught * 6 });
+          d.next = Math.max(0.35, 0.9 - d.caught * 0.02);
+        }
+        const basket = { x: d.x - 36, y: 430, w: 72, h: 24 };
+        for (let i = d.figs.length - 1; i >= 0; i--) {
+          const f = d.figs[i];
+          f.y += f.v * dt;
+          if (Play.hit({ x: f.x - 12, y: f.y - 12, w: 24, h: 24 }, basket, 2)) {
+            d.figs.splice(i, 1); d.caught++;
+            sparks.burst(f.x, 430, { n: 8, colors: ["#9b5c9e", "#3f7d4e"], speed: 90 });
+            Play.tone(520 + d.caught * 10, 0.06, { type: "triangle" });
+          } else if (f.y > 500) {
+            d.figs.splice(i, 1); d.missed++;
+            g.shakeBy(6, 0.2);
+            if (d.missed >= 3) g.end({ score: d.caught });
+          }
+        }
+        sparks.update(dt);
+      },
+      draw(g, ctx) {
+        ctx.fillStyle = "#dfe9dc"; ctx.fillRect(0, 0, 360, 480);
+        ctx.fillStyle = "#c9b48a"; ctx.fillRect(0, 456, 360, 24);
+        const d = g.data;
+        if (!d.figs) return;
+        for (const f of d.figs) ctx.drawImage(fig, f.x - 12, f.y - 12);
+        ctx.fillStyle = "#7a5230"; ctx.fillRect(d.x - 36, 430, 72, 24);
+        sparks.draw(ctx);
+        ctx.fillStyle = "#1f2a24"; ctx.font = "600 18px system-ui";
+        ctx.fillText(d.caught === 1 ? "1 fig" : d.caught + " figs", 14, 28);
+      },
+      onEnd(g, r) {
+        if (r.score > best()) Play.store.set("figs-best", r.score);
+        const line = r.score >= 15 ? "ok you're hired for fig season" : "the birds won. they always do";
+        const figs = r.score === 1 ? "1 fig" : r.score + " figs";
+        document.getElementById("result").textContent = figs + ". " + line;
+        document.getElementById("over").hidden = false;
+        Play.announce(figs + " caught. " + line);
+        document.getElementById("again").focus();
+      },
+    });
+
+    function go() {
+      document.getElementById("start").hidden = true;
+      document.getElementById("over").hidden = true;
+      g.start();
+    }
+    document.getElementById("go").onclick = go;
+    document.getElementById("again").onclick = go;
+  </script>
+</body>
+</html>
