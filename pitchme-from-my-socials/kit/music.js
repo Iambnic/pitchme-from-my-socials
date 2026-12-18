@@ -11,7 +11,7 @@
  *     bpm: 88, swing: 0.12,                 // swing pushes off-beat 8ths late (0..0.3)
  *     reverb: 0.3, delay: 0.15,             // sends, 0..1
  *     parts: [
- *       { inst: "pad",   vol: 0.10, notes: "Fmaj7:4 Em7:4 Dm7:4 Cmaj7:4" },          // chords: root + quality
+ *       { inst: "pad",   vol: 0.10, chords: true, notes: "Fmaj7:4 Em7:4 Dm7:4 G7:4" }, // chords: root + quality
  *       { inst: "bass",  vol: 0.22, notes: "F2:1.5 F2:.5 -:1 C3:1 | E2:1.5 E2:.5 -:2 | D2:2 A2:2 | C2:4" },
  *       { inst: "pluck", vol: 0.12, notes: "A4:.5 C5:.5 E5:1 -:.5 D5:.5 C5:1 ..." },  // notes need an octave
  *       { inst: "drums", vol: 0.5, steps: "k-h-s-hkk-h-s-h-", step: 0.25 },          // k s h o c, - rest
@@ -23,6 +23,7 @@
  *
  * Instruments: lead, chip, pluck, keys, bell, pad, bass, sub. Each part loops on its own length, so a 4-bar
  * chord loop can sit under a 16-bar melody. "|" in a part is ignored (write bar lines for readability).
+ * Give every chord part `chords: true`. Without it, "G7", "C6" or "D9" read as one note in octave 7, 6 or 9.
  * Browsers only allow sound after a tap or key press: the music starts from the button, never by itself.
  */
 (function () {
@@ -36,10 +37,14 @@
   const midiToHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
   /** "C#4" → midi; chord "F#m7" → [midi...] voiced around octave 3-4; "-" → null (rest). */
-  function parse(token) {
+  function parse(token, chords) {
     if (token === "-" || token === "") return null;
-    let m = token.match(/^([A-G])([#b]?)(-?\d)$/);
-    if (m) return [12 * (Number(m[3]) + 1) + NOTE[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0)];
+    let m = chords ? null : token.match(/^([A-G])([#b]?)(-?\d)$/);
+    if (m) {
+      const midi = 12 * (Number(m[3]) + 1) + NOTE[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+      if (midi > 108) console.warn("music.js: " + token + " is a very high note; for a chord, give the part chords: true");
+      return [midi];
+    }
     m = token.match(/^([A-G])([#b]?)(maj9|maj7|m9|m7|m6|add9|sus2|sus4|dim|aug|m|9|7|6)?$/);
     if (!m) { console.warn("music.js: can't read", token); return null; }
     const root = 48 + NOTE[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
@@ -59,7 +64,7 @@
       if (!tok || tok === "|") continue;
       const [name, len] = tok.split(":");
       const beats = Number(len || 1);
-      const notes = parse(name);
+      const notes = parse(name, part.chords);
       if (notes) out.push({ beat, notes, len: beats });
       beat += beats;
     }
